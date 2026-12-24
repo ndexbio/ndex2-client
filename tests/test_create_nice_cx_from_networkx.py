@@ -82,6 +82,17 @@ class TestCreateNiceCXNetworkFromNetworkX(unittest.TestCase):
             else:
                 self.fail('Invalid node: ' + str(node_obj))
 
+    def test_create_nice_cx_from_networkx_pos_uses_cx_node_ids(self):
+        g = nx.Graph()
+        g.add_edge('a', 'b')
+        g.pos = {'b': (3.0, 4.0), 'a': (1.0, 2.0)}
+        net = ndex2.create_nice_cx_from_networkx(g)
+
+        node_ids = {node['n']: node_id for node_id, node in net.get_nodes()}
+        self.assertEqual([{'node': node_ids['b'], 'x': 3.0, 'y': -4.0},
+                          {'node': node_ids['a'], 'x': 1.0, 'y': -2.0}],
+                         net.get_opaque_aspect(ndex2.constants.CARTESIAN_LAYOUT_ASPECT))
+
     def test_create_nice_cx_from_networkx_roundtrip_with_attrs(self):
         net = ndex2.nice_cx_network.NiceCXNetwork()
         node_one = net.create_node('Node 1')

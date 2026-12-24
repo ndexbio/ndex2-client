@@ -191,6 +191,18 @@ class TestCX2Network(unittest.TestCase):
         self.assertTrue('represents' in nx.get_attribute_declarations()['nodes'])
         self.assertEqual(type(nx.get_edges()[0]['v']['directed']), bool)
 
+    def test_get_cx2network_layout_matched_by_node_id(self):
+        cx = [{'metaData': [{'name': 'nodes'}, {'name': 'edges'}, {'name': 'cartesianLayout'}]},
+              {'nodes': [{'@id': 1, 'n': 'A'}, {'@id': 2, 'n': 'B'}, {'@id': 3, 'n': 'C'}]},
+              {'edges': [{'@id': 0, 's': 1, 't': 2, 'i': 'x'}]},
+              {'cartesianLayout': [{'node': 3, 'x': 300.0, 'y': 3.0},
+                                   {'node': 1, 'x': 100.0, 'y': 1.0}]},
+              {'status': [{'error': '', 'success': True}]}]
+        nodes = NoStyleCXToCX2NetworkFactory().get_cx2network(cx).get_nodes()
+
+        self.assertEqual({1: (100.0, 1.0), 2: (None, None), 3: (300.0, 3.0)},
+                         {n_id: (n['x'], n['y']) for n_id, n in nodes.items()})
+
     def test_add_node(self):
         self.cx2_obj.add_node(1, attributes={"name": "Node1"}, x=10, y=20, z=30)
         self.assertEqual(self.cx2_obj.get_node(1), {"id": 1, "v": {"name": "Node1"}, "x": 10, "y": 20, "z": 30})

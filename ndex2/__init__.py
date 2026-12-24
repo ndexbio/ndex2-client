@@ -167,7 +167,7 @@ def create_empty_nice_cx():
     return my_nicecx
 
 
-def _create_cartesian_coordinates_aspect_from_networkx(G):
+def _create_cartesian_coordinates_aspect_from_networkx(G, node_ids):
     """
     Converts networkx graph position coordinates to cartesianLayout
 
@@ -178,11 +178,13 @@ def _create_cartesian_coordinates_aspect_from_networkx(G):
         instead of lower
 
     :param G:
+    :param node_ids: CX node id for each node in **G**
+    :type node_ids: dict
     :return:
     """
     return [
-        {'node': n, 'x': float(G.pos[n][0]),
-         'y': -float(G.pos[n][1])} for n in G.pos
+        {'node': node_ids[n], 'x': float(G.pos[n][0]),
+         'y': -float(G.pos[n][1])} for n in G.pos if n in node_ids
     ]
 
 
@@ -263,6 +265,7 @@ def create_nice_cx_from_networkx(G):
         cx_builder.set_name('created from networkx by '
                             'ndex2.create_nice_cx_networkx()')
 
+    node_ids = {}
     for n, d in G.nodes(data=True):
         if isinstance(n, int):
             n_name = d.get('name')
@@ -271,6 +274,7 @@ def create_nice_cx_from_networkx(G):
             node_id = cx_builder.add_node(name=n_name, represents=d.get('represents'), id=n, map_node_ids=True)
         else:
             node_id = cx_builder.add_node(name=n, represents=d.get('represents'), map_node_ids=True)
+        node_ids[n] = node_id
 
         # ======================
         # ADD NODE ATTRIBUTES
@@ -329,7 +333,7 @@ def create_nice_cx_from_networkx(G):
         index += 1
 
     if hasattr(G, 'pos'):
-        aspect = _create_cartesian_coordinates_aspect_from_networkx(G)
+        aspect = _create_cartesian_coordinates_aspect_from_networkx(G, node_ids)
         cx_builder.add_opaque_aspect(constants.CARTESIAN_LAYOUT_ASPECT,
                                      aspect)
 

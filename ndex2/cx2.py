@@ -11,7 +11,6 @@ from ndex2 import create_nice_cx_from_raw_cx, create_nice_cx_from_file, constant
 from ndex2.constants import VALID_ATTRIBUTE_DATATYPES_PLUS_SHORT
 from ndex2.exceptions import NDExInvalidCX2Error, NDExAlreadyExists, NDExError, NDExNotFoundError
 from ndex2.nice_cx_network import NiceCXNetwork
-from itertools import zip_longest
 from collections.abc import Iterable
 
 
@@ -1581,9 +1580,12 @@ class NoStyleCXToCX2NetworkFactory(CX2NetworkFactory):
 
         cx2network_obj.set_network_attributes(self._translate_network_attributes_to_cx2(network.networkAttributes))
 
-        for node, layout in zip_longest(network.nodes.values(), network.opaqueAspects.get(
-                constants.CARTESIAN_LAYOUT_ASPECT, []),
-                                        fillvalue={}):
+        # the layout aspect can be in any order and can skip nodes, so match by node id
+        layout_by_node = {layout['node']: layout for layout in
+                          network.opaqueAspects.get(constants.CARTESIAN_LAYOUT_ASPECT, [])}
+
+        for node in network.nodes.values():
+            layout = layout_by_node.get(node['@id'], {})
             attr_val = self._process_attributes_for_cx2(node, network.nodeAttributes,
                                                         [constants.ATTR_NAME, constants.NODE_REPRESENTS])
             cx2network_obj.add_node(node['@id'], attr_val, layout.get(constants.LAYOUT_X),

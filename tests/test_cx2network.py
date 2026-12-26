@@ -461,6 +461,63 @@ class TestCX2Network(unittest.TestCase):
         self.assertEqual(convert_value('boolean', 'true'), True)
         self.assertEqual(convert_value('list_of_integer', [1, 2, 3]), [1, 2, 3])
 
+    def test_networkx_decimal_values_after_integer(self):
+        g = nx.Graph()
+        g.add_node('TP53', score=1)
+        g.add_node('MDM2', score=0.25)
+        g.add_node('ATM', score=3)
+        g.add_edge('TP53', 'MDM2', weight=1)
+        g.add_edge('TP53', 'ATM', weight=0.5)
+
+        cx2network = NetworkXToCX2NetworkFactory().get_cx2network(g)
+
+        self.assertEqual([1.0, 0.25, 3.0], [n['v']['score'] for n in cx2network.get_nodes().values()])
+        self.assertEqual([1.0, 0.5], [e['v']['weight'] for e in cx2network.get_edges().values()])
+        declarations = cx2network.get_attribute_declarations()
+        self.assertEqual('double', declarations['nodes']['score']['d'])
+        self.assertEqual('double', declarations['edges']['weight']['d'])
+        # values stored before the type was widened are converted as well
+        self.assertTrue(all(isinstance(n['v']['score'], float) for n in cx2network.get_nodes().values()))
+
+    def test_add_and_update_attributes_widen_datatype(self):
+        for node_id in (1, 2):
+            self.cx2_obj.add_node(node_id)
+        self.cx2_obj.add_edge(1, 1, 2, attributes={'weight': 1})
+
+        self.cx2_obj.add_node_attribute(1, 'score', 1)
+        self.cx2_obj.add_node_attribute(2, 'score', 0.5)
+        self.cx2_obj.set_node_attribute(1, 'score', 0.75)
+        self.cx2_obj.update_edge(1, {'weight': 0.5})
+        self.cx2_obj.add_edge_attribute(1, 'count', 1)
+        self.cx2_obj.add_edge_attribute(1, 'count', 2 ** 40)
+
+        self.assertEqual(0.75, self.cx2_obj.get_node(1)['v']['score'])
+        self.assertEqual(0.5, self.cx2_obj.get_node(2)['v']['score'])
+        self.assertEqual({'weight': 0.5, 'count': 2 ** 40}, self.cx2_obj.get_edge(1)['v'])
+        self.assertEqual({'nodes': {'score': {'d': 'double'}},
+                          'edges': {'weight': {'d': 'double'}, 'count': {'d': 'long'}}},
+                         self.cx2_obj.get_attribute_declarations())
+
+    def test_list_attributes_widen_datatype(self):
+        self.cx2_obj.add_node(1, attributes={'scores': [1, 2]})
+        self.cx2_obj.add_node(2, attributes={'scores': [1, 0.5], 'mixed': [1, 0.5]})
+
+        self.assertEqual([1.0, 2.0], self.cx2_obj.get_node(1)['v']['scores'])
+        self.assertEqual({'scores': [1.0, 0.5], 'mixed': [1.0, 0.5]}, self.cx2_obj.get_node(2)['v'])
+        self.assertEqual({'scores': {'d': 'list_of_double'}, 'mixed': {'d': 'list_of_double'}},
+                         self.cx2_obj.get_attribute_declarations()['nodes'])
+
+    def test_integer_datatype_kept_when_no_information_is_lost(self):
+        self.cx2_obj.add_node(1, attributes={'score': 1, 'alive': True})
+        self.cx2_obj.add_node(2, attributes={'score': 2.0, 'alive': False})
+        self.cx2_obj.add_node(3, attributes={'score': '3'})
+        with self.assertRaises(NDExInvalidCX2Error):
+            self.cx2_obj.add_node(4, attributes={'score': float('nan')})
+
+        self.assertEqual([1, 2, 3], [n['v']['score'] for n in self.cx2_obj.get_nodes().values()])
+        self.assertEqual({'score': {'d': 'integer'}, 'alive': {'d': 'boolean'}},
+                         self.cx2_obj.get_attribute_declarations()['nodes'])
+
     def test_get_cx2network_with_graph(self):
         factory = NetworkXToCX2NetworkFactory()
         g = nx.Graph()

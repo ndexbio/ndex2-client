@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 from copy import deepcopy
 
 import networkx as nx
@@ -52,6 +53,40 @@ def convert_value(dtype, value):
             return str(value)
     except ValueError as err:
         raise NDExInvalidCX2Error('Declared value of attribute data does not match the actual value type: ' + str(err))
+
+
+def _widen_datatype(dtype, value):
+    """
+    Gets the data type needed to store **value** in an attribute declared as **dtype**
+    without losing information. Integers widen to long if the value is out of range, and
+    integers and longs widen to double if the value has a fractional part. Any other
+    combination is left to :py:func:`convert_value`.
+
+    :param dtype: Declared data type of the attribute.
+    :type dtype: str
+    :param value: Value to be stored.
+    :type value: any
+    :return: **dtype**, or the wider data type if one is needed
+    :rtype: str
+    """
+    if dtype.startswith('list_of_'):
+        if isinstance(value, list):
+            elem_type = dtype[len('list_of_'):]
+            for elem in value:
+                elem_type = _widen_datatype(elem_type, elem)
+            return f'list_of_{elem_type}'
+        return dtype
+
+    if dtype in (constants.INTEGER_DATATYPE, 'int', constants.LONG_DATATYPE):
+        if isinstance(value, (float, np.floating)):
+            if not math.isfinite(value):
+                return dtype
+            if value != int(value):
+                return constants.DOUBLE_DATATYPE
+        if (dtype != constants.LONG_DATATYPE and isinstance(value, (int, np.integer, float, np.floating))
+                and not -2 ** 31 <= int(value) <= 2 ** 31 - 1):
+            return constants.LONG_DATATYPE
+    return dtype
 
 
 class CX2Network(object):
@@ -242,7 +277,7 @@ class CX2Network(object):
         elif isinstance(value, list):
             if value:
                 inner_type = self._get_cx2_type(value[0])
-                return f"list_of_{inner_type}"
+                return _widen_datatype(f"list_of_{inner_type}", value)
         else:
             raise NDExError(f"Unsupported value type: {type(value)}")
 
@@ -651,7 +686,7 @@ class CX2Network(object):
         """
         if node_id not in self.get_nodes():
             raise NDExError(f'Node with id {node_id} does not exist. Attribute cannot be added to nonexistent node')
-        declared_type = datatype if datatype is not None else self.get_declared_type(constants.NODES_ASPECT, key, value)
+        declared_type = datatype if datatype is not None else self._get_declared_type_for_value(constants.NODES_ASPECT, key, value)
         converted_value = convert_value(declared_type, value)
         self._nodes[node_id][constants.ASPECT_VALUES].update({key: converted_value})
         self._generate_attribute_declarations_for_aspect(constants.NODES_ASPECT, {key: converted_value}, {})
@@ -786,7 +821,7 @@ class CX2Network(object):
         """
         if edge_id not in self.get_edges():
             raise NDExError(f'Edge with id {edge_id} does not exist. Attribute cannot be added to nonexistent edge')
-        declared_type = datatype if datatype is not None else self.get_declared_type(constants.EDGES_ASPECT, key, value)
+        declared_type = datatype if datatype is not None else self._get_declared_type_for_value(constants.EDGES_ASPECT, key, value)
         converted_value = convert_value(declared_type, value)
         self._edges[edge_id][constants.ASPECT_VALUES].update({key: converted_value})
         self._generate_attribute_declarations_for_aspect(constants.EDGES_ASPECT, {key: converted_value}, {})
@@ -1013,6 +1048,36 @@ class CX2Network(object):
             return self._get_cx2_type(attribute_value)
         else:
             return constants.STRING_DATATYPE
+
+    def _get_declared_type_for_value(self, aspect_name, attribute_name, value):
+        """
+        Gets the declared type to use when storing a node or edge attribute value. If the
+        value does not fit the current numeric type, the declaration is widened and the
+        values already stored under that attribute are converted to match.
+
+        :param aspect_name: The name of the aspect, nodes or edges.
+        :type aspect_name: str
+        :param attribute_name: The name of the attribute.
+        :type attribute_name: str
+        :param value: Value to be stored.
+        :type value: any
+        :return: The declared type of the attribute.
+        :rtype: str
+        """
+        declared_type = self.get_declared_type(aspect_name, attribute_name, value)
+        declaration = self.get_attribute_declarations().get(aspect_name, {}).get(attribute_name, {})
+        if declared_type is None or declaration.get(constants.ATTR_DATATYPE) is None:
+            return declared_type
+
+        widened_type = _widen_datatype(declared_type, value)
+        if widened_type != declared_type:
+            declaration[constants.ATTR_DATATYPE] = widened_type
+            entities = self._nodes if aspect_name == constants.NODES_ASPECT else self._edges
+            for entity in entities.values():
+                values = entity[constants.ASPECT_VALUES]
+                if attribute_name in values:
+                    values[attribute_name] = convert_value(widened_type, values[attribute_name])
+        return widened_type
 
     def get_alias(self, aspect_name, attribute_name):
         """
@@ -1314,7 +1379,7 @@ class CX2Network(object):
         if attributes is not None:
             for key, value in attributes.items():
                 actual_key = aliases.get(key, key)
-                declared_type = self.get_declared_type(aspect_name, actual_key, value)
+                declared_type = self._get_declared_type_for_value(aspect_name, actual_key, value)
                 if value is not None:
                     processed_attrs[actual_key] = convert_value(declared_type, value)
 

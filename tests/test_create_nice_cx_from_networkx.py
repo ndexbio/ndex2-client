@@ -250,6 +250,30 @@ class TestCreateNiceCXNetworkFromNetworkX(unittest.TestCase):
         self.assertEqual(-353.49370090105185, cart[1]['x'])
         self.assertEqual(70.71067822788493, cart[1]['y'])
 
+    def test_layout_uses_node_ids_when_nodes_are_strings(self):
+        g = nx.Graph()
+        g.add_edge('A', 'B')
+        g.pos = {'A': (1, 2), 'B': (3, 4)}
+
+        net = ndex2.create_nice_cx_from_networkx(g)
+
+        node_ids = {node['n']: node_id for node_id, node in net.get_nodes()}
+        self.assertEqual([{'node': node_ids['A'], 'x': 1.0, 'y': -2.0},
+                          {'node': node_ids['B'], 'x': 3.0, 'y': -4.0}],
+                         net.get_opaque_aspect(ndex2.constants.CARTESIAN_LAYOUT_ASPECT))
+
+    def test_edge_between_int_and_string_node(self):
+        g = nx.DiGraph()
+        g.add_edge(5, 'B')
+        g.add_edge('B', 5)
+
+        net = ndex2.create_nice_cx_from_networkx(g)
+
+        node_ids = {node['n']: node_id for node_id, node in net.get_nodes()}
+        edges = [(edge['s'], edge['t']) for _, edge in net.get_edges()]
+        self.assertEqual([(node_ids['5'], node_ids['B']),
+                          (node_ids['B'], node_ids['5'])], edges)
+
     def test_nice_cx_from_networkx_using_graph_from_jupyternotebook(self):
         g = nx.Graph()
         g.add_node('ABC')
